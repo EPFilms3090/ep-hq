@@ -385,20 +385,25 @@ function editNote(key,action){
 }
 function askRevision(key){
   var c=cardBy(key); if(!c) return;
-  var sent=c.videos.filter(function(v){return v.done;});
-  openModal({mode:'edit', title:'Client asked for changes', sub:c.couple+' · '+c.date+' · goes to Rafael, the editor is not told',
-    choices:sent.map(function(v){return [v.type,v.label];}), text:'', required:true,
-    placeholder:'Write exactly what the client wants changed, one change per line — Rafael gets each line as a box to tick off',
-    saveLabel:'Send to Rafael for revision', onSave:function(t,p){ act('revision',key,p,'',t); }});
+  var free=c.videos.filter(function(v){return !revOf(c,v.type);});
+  if(!free.length){ toast('Every video of this wedding already has a revision open',true); return; }
+  openModal({mode:'edit', title:'Client asked for changes', sub:c.couple+' · '+c.date+' · pick the video and who does the changes',
+    choices:free.map(function(v){return [v.type,v.label+(v.done?'':' (not delivered yet)')];}), who:true, text:'', required:true,
+    placeholder:'Write exactly what the client wants changed, one change per line — each line becomes a box to tick off',
+    saveLabel:'Send the revision', onSave:function(t,p,w){ act('revision',key,p,'',{notes:t,who:w||'Rafael'}); }});
 }
+/* revisions, one per video (12/2026): {type,label,who,asked,due,status,notes,checked,n,delivered} */
+function revOf(c,t){ return (c&&c.revs||[]).filter(function(r){return r.type===t;})[0]||null; }
+function revCanTick(r){ return !!(S.data && r && (S.data.isAdmin || S.data.role===r.who)); }
 function openModal(o){
   M=o; var m=document.getElementById('modal');
   var h='<div class="box" role="dialog" aria-modal="true" aria-labelledby="m-title"><div class="head"><div><div class="couple" id="m-title">'+esc(o.title)+'</div>'+
     (o.sub?'<div class="sub">'+esc(o.sub)+'</div>':'')+'</div><button class="btn ghost" onclick="closeModal()">Close</button></div>';
   if(o.mode==='view') h+='<div class="view">'+esc(o.text)+'</div>';
-  else if(o.mode==='check') h+=revChecklist(cardBy(o.key),S.data.isAdmin,true);
+  else if(o.mode==='check') h+=revChecklist(cardBy(o.key),revOf(cardBy(o.key),o.type),true);
   else {
     if(o.choices) h+='<label class="label" for="m-pick">Which video</label><select id="m-pick">'+o.choices.map(function(x){return '<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>';}).join('')+'</select>';
+    if(o.who) h+='<label class="label" for="m-who">Who does the changes</label><select id="m-who">'+['Rafael'].concat(EDS).map(function(x){return '<option value="'+x+'">'+x+'</option>';}).join('')+'</select>';
     h+='<label class="label" for="m-text">'+(o.label||(o.choices?'What to change':'Notes'))+'</label>'+
       '<textarea id="m-text" maxlength="'+MAXN+'" placeholder="'+esc(o.placeholder||'')+'">'+esc(o.text||'')+'</textarea>'+
       '<div class="row" style="justify-content:flex-end;margin:0"><span class="sub" id="m-count" style="margin-right:auto"></span>'+
@@ -418,9 +423,9 @@ function closeModal(){
   if(wasCheck && document.getElementById('lanes')) renderLanes();
 }
 function saveModal(){
-  var t=val('m-text'), p=val('m-pick');
+  var t=val('m-text'), p=val('m-pick'), w=val('m-who');
   if(M.required && !t.trim()){ toast('Write what the client wants changed first',true); return; }
-  var fn=M.onSave; closeModal(); fn(t,p);
+  var fn=M.onSave; closeModal(); fn(t,p,w);
 }
 document.addEventListener('keydown',function(e){
   if(e.key!=='Escape'||!M) return;
@@ -507,7 +512,7 @@ function vtStatus(r){
   var v=r.v, c=r.c, s='', x=[];
   if(r.kind==='done'){
     s='Delivered '+esc(v.done)+(r.lateBy>0?' · '+r.lateBy+(r.lateBy===1?' day':' days')+' late':' · on time');
-    if(c.revOpen===v.type) x.push('In revision');
+    var rv=revOf(c,v.type); if(rv) x.push(rv.delivered?'Revision delivered by '+esc(rv.who)+' · Rafael uploads it':'In revision · '+esc(rv.who));
     x.push(v.sent?'Sent to the couple '+esc(v.sent):v.up?'On MediaZilla, not sent yet':'Waiting for upload to MediaZilla');
   } else {
     s=r.kind==='late'?(-r.left)+(r.left===-1?' day':' days')+' late':r.left===0?'Due today':'Due in '+r.left+(r.left===1?' day':' days');
@@ -633,7 +638,8 @@ function cardHtml(c,lane){
   if(c.stage==='footage') h+='<span class="pill s-'+(c.footageStatus==='late'?'late':'waiting')+'">Footage '+(c.footageStatus==='late'?'late · ':'')+'due '+esc(c.footageDue)+'</span>';
   if(c.stage==='footage' && nasOf(c).footage.length) h+='<span class="pill s-ready">Footage found in NAS</span>';
   if(here('start') && (c.waiting||[]).length) h+='<span class="pill s-due">Hand over: '+c.videos.filter(function(v){return !v.done&&!v.given;}).map(function(v){return v.label+' ('+v.editor+')';}).map(esc).join(', ')+'</span>';
-  if(here('rev') && c.inRevision){ var ri=revItems(c), rd=(c.revChecked||[]).length; h+='<span class="pill s-'+(c.revStatus==='late'?'late':'due')+'">Revision ('+esc(c.revLabel)+') · Rafael · due '+esc(c.revDue)+(ri.length?' · '+rd+'/'+ri.length+' done':'')+'</span>'; }
+  if(here('rev')) (c.revs||[]).forEach(function(r){ if(r.delivered) return; var rd=(r.checked||[]).length; h+='<span class="pill s-'+(r.status==='late'?'late':'due')+'">Revision ('+esc(r.label)+') · '+esc(r.who)+' · due '+esc(r.due)+(r.n?' · '+rd+'/'+r.n+' done':'')+'</span>'; });
+  if(here('mine')) (c.revs||[]).forEach(function(r){ if(r.delivered) h+='<span class="pill s-due">'+(S.data.isAdmin?'Pick up':'Rafael uploading')+': revised '+esc(r.label)+' ('+esc(r.who)+')</span>'; });
   if(here('mine') && (c.pickup||[]).length) h+='<span class="pill s-due">'+(S.data.isAdmin?'Pick up':'Rafael uploading')+': '+c.videos.filter(function(v){return v.pickup;}).map(function(v){return v.label+' ('+v.editor+')';}).map(esc).join(', ')+'</span>';
   if(c.stage==='upcoming') h+='<span class="pill s-upcoming">Wedding in '+(-c.daysSince)+(c.daysSince===-1?' day':' days')+'</span>';
   if(here('maga') && c.readyAll&&c.readyAll.length) h+='<span class="pill s-ready">Ready to send: '+c.readyAll.map(function(r){return vName(c,r);}).join(' + ')+'</span>';
@@ -700,15 +706,7 @@ function detailHtml(c){
     if(!admin) h+='<div class="sub">When Rafael marks it uploaded, it moves to “Ready to send”.</div>';
     h+='</div>';
   }
-  if(c.inRevision){
-    h+='<div class="label">Revision — Rafael is doing the changes</div>'+
-      '<div class="sub">'+esc(c.revLabel)+' · client asked '+esc(c.revAsked)+' · due '+esc(c.revDue)+'</div>'+revChecklist(c,admin,false)+
-      '<div class="row"><button class="btn ghost" onclick="openChecklist('+K+')">Open big checklist</button></div>';
-    if(admin) h+='<div class="row"><span class="name">Finished on</span>'+dateInput(kid(c,'rd'))+
-      '<button class="btn" onclick="act(\'revdone\','+K+',\'\',val(\''+kid(c,'rd')+'\'))">Revision done & uploaded → Maga sends</button></div>';
-    else h+='<div class="sub">When Rafael marks the revision done, this wedding comes back to “Ready to send”.</div>';
-    h+='<div class="label" style="margin-top:12px">Videos</div>';
-  }
+  h+=revBox(c,K,admin);
   c.videos.forEach(function(v){
     h+='<div class="row"><span class="name">'+v.label+'</span>'+pill(v,true);
     if(run && !v.done){
@@ -741,7 +739,7 @@ function detailHtml(c){
     (c.readyAll||[]).forEach(function(r){
       h+='</div><div class="row">'+dateInput(kid(c,'s'+r))+'<button class="btn" onclick="act(\''+r+'sent\','+K+',\'\',val(\''+kid(c,'s'+r)+'\'))">'+esc(vName(c,r))+' sent to the couple</button>';
     });
-    if(!(c.readyAll||[]).length) h+='<span class="sub">'+(c.closed?'Closed '+esc(c.closed)+'.':c.allSent?'Every video was sent to the couple.':c.inRevision?'Waiting for Rafael to finish the revision.':'Nothing ready to send yet — waiting for the editors.')+'</span>';
+    if(!(c.readyAll||[]).length) h+='<span class="sub">'+(c.closed?'Closed '+esc(c.closed)+'.':c.allSent?'Every video was sent to the couple.':c.inRevision?'Waiting for the revision to finish.':'Nothing ready to send yet — waiting for the editors.')+'</span>';
     h+='</div>';
     var sentList=c.videos.filter(function(v){return v.sent;});
     if(sentList.length) h+='<div class="sub">Sent: '+sentList.map(function(v){return esc(v.label)+' '+esc(v.sent);}).join(' · ')+'</div>';
@@ -750,7 +748,7 @@ function detailHtml(c){
         '<div class="sub">Nothing closes by itself. Close it when you are sure nothing else is needed — you can bring it back later.</div>';
     }
     if(c.closed) h+='<div class="row"><button class="btn ghost" onclick="act(\'reopen\','+K+')">Reopen — bring it back to the board</button></div>';
-    if(!c.inRevision && c.videos.some(function(v){return v.done;})){
+    if(c.videos.some(function(v){return v.done;}) && c.videos.some(function(v){return !revOf(c,v.type);})){
       h+='<div class="row"><button class="btn ghost" onclick="askRevision('+K+')">Client asked for changes…</button>'+
         (c.revDone?'<span class="sub">Last revision finished '+esc(c.revDone)+'</span>':'')+'</div>';
     }
@@ -806,42 +804,72 @@ function copyText(t,msg){
   if(ok) return toast(msg);
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function(){toast(msg);},function(){toast('Select the text and copy it',true);});
 }
-/* revision notes as a to-do list: one line = one item Rafael ticks off (saved for him) */
-function revItems(c){ return String(c.revNotes||'').split(/\r?\n/).map(function(l){return l.trim();}).filter(String); }
-function revChecklist(c,admin,big){
-  var items=revItems(c), on=c.revChecked||[];
+/* revision notes as a to-do list: one line = one item; the person doing the revision (or Rafael) ticks it off */
+function revItems(r){ return String((r&&r.notes)||'').split(/\r?\n/).map(function(l){return l.trim();}).filter(String); }
+function revChecklist(c,r,big){
+  if(!r) return '<div class="sub">(this revision is closed)</div>';
+  var items=revItems(r), on=r.checked||[], can=revCanTick(r);
   if(!items.length) return '<div class="sub">(no details written)</div>';
-  var K=esc(JSON.stringify(c.key));
-  return '<div class="sub" id="'+kid(c,big?'rcb':'rc')+'n">'+on.length+' of '+items.length+' done</div><div class="checklist" data-k="'+kid(c,'')+'">'+items.map(function(t,i){
+  var K=esc(JSON.stringify(c.key)), T='\''+r.type+'\'';
+  return '<div class="sub" id="'+kid(c,(big?'rcb':'rc')+r.type)+'n">'+on.length+' of '+items.length+' done</div><div class="checklist" data-k="'+kid(c,'r'+r.type)+'">'+items.map(function(t,i){
     var x=on.indexOf(i)>=0;
-    return '<label class="ck'+(x?' on':'')+(admin?'':' ro')+'"><input type="checkbox"'+(x?' checked':'')+(admin?' onchange="revTick('+K+','+i+',this.checked)"':' disabled')+'><span>'+esc(t)+'</span></label>';
+    return '<label class="ck'+(x?' on':'')+(can?'':' ro')+'"><input type="checkbox"'+(x?' checked':'')+(can?' onchange="revTick('+K+','+T+','+i+',this.checked)"':' disabled')+'><span>'+esc(t)+'</span></label>';
   }).join('')+'</div>';
 }
-function openChecklist(key){
-  var c=cardBy(key); if(!c) return;
-  openModal({mode:'check', title:'Client changes: '+c.revLabel, sub:c.couple+' · '+c.date+' · due '+c.revDue+(S.data.isAdmin?' · tick each one as you finish it':''), key:key});
+function openChecklist(key,type){
+  var c=cardBy(key), r=revOf(c,type); if(!r) return;
+  openModal({mode:'check', title:'Client changes: '+r.label, sub:c.couple+' · '+c.date+' · '+r.who+(r.delivered?'':' · due '+r.due)+(revCanTick(r)?' · tick each one as you finish it':''), key:key, type:type});
 }
-var RQ={};   // ticks waiting to be saved, one save at a time per wedding (the last state wins)
-function revTick(key,i,on){
-  var c=cardBy(key); if(!c) return;
-  var a=(c.revChecked||[]).filter(function(n){return n!==i;}); if(on) a.push(i); a.sort(function(x,y){return x-y;});
-  c.revChecked=a; drawChecks(c);
-  RQ[key]={list:a.slice(), busy:RQ[key]&&RQ[key].busy}; if(!RQ[key].busy) saveTicks(key);
+var RQ={};   // ticks waiting to be saved, one save at a time per revision (the last state wins)
+function revTick(key,type,i,on){
+  var c=cardBy(key), r=revOf(c,type); if(!r) return;
+  var a=(r.checked||[]).filter(function(n){return n!==i;}); if(on) a.push(i); a.sort(function(x,y){return x-y;});
+  r.checked=a; drawChecks(c,r);
+  var q=key+'|'+type;
+  RQ[q]={list:a.slice(), busy:RQ[q]&&RQ[q].busy, key:key, type:type}; if(!RQ[q].busy) saveTicks(q);
 }
-function saveTicks(key){
-  var q=RQ[key], list=q.list; q.busy=true; q.list=null;
-  server('ccAct',[BOOT.k,'revcheck',key,'','',list],function(d){
-    if(RQ[key].list){ saveTicks(key); return; }
-    RQ[key].busy=false; S.data=d; S.version=d.version; saveCopy(d);
-    if(!M) renderLanes();
-  },function(e){ RQ[key].busy=false; toast(e.message||String(e),true); });
+function saveTicks(q){
+  var x=RQ[q], list=x.list; x.busy=true; x.list=null;
+  server('ccAct',[BOOT.k,'revcheck',x.key,x.type,'',list],function(d){
+    if(RQ[q].list){ saveTicks(q); return; }
+    RQ[q].busy=false; S.data=d; S.version=d.version; saveCopy(d);
+    if(!M){ if(document.getElementById('lanes')) renderLanes(); else render(); }
+  },function(e){ RQ[q].busy=false; toast(e.message||String(e),true); });
 }
-function drawChecks(c){
-  var items=revItems(c), on=c.revChecked||[];
-  document.querySelectorAll('.checklist[data-k="'+kid(c,'')+'"]').forEach(function(box){
+function drawChecks(c,r){
+  var items=revItems(r), on=r.checked||[];
+  document.querySelectorAll('.checklist[data-k="'+kid(c,'r'+r.type)+'"]').forEach(function(box){
     box.querySelectorAll('.ck').forEach(function(l,i){ var x=on.indexOf(i)>=0; l.classList.toggle('on',x); var inp=l.querySelector('input'); if(inp) inp.checked=x; });
   });
-  ['rc','rcb'].forEach(function(s){ var n=document.getElementById(kid(c,s)+'n'); if(n) n.textContent=on.length+' of '+items.length+' done'; });
+  ['rc','rcb'].forEach(function(s){ var n=document.getElementById(kid(c,s+r.type)+'n'); if(n) n.textContent=on.length+' of '+items.length+' done'; });
+}
+/* the revision boxes inside an open card (Rafael and Maga) */
+function revBox(c,K,admin){
+  var d=S.data, m=(d.messages||{})[c.key]||{}, ct=d.contacts||{}, h='';
+  (c.revs||[]).forEach(function(r){
+    var T='\''+r.type+'\'', rid=kid(c,'rd'+r.type);
+    h+='<div class="label">Revision — '+esc(r.label)+' · '+esc(r.who)+(r.delivered?' delivered it '+esc(r.delivered):' is doing the changes')+'</div>'+
+      '<div class="sub">Client asked '+esc(r.asked)+(r.delivered?'':' · due '+esc(r.due)+(r.status==='late'?' · late':''))+'</div>'+revChecklist(c,r,false)+
+      '<div class="row"><button class="btn ghost" onclick="openChecklist('+K+','+T+')">Open big checklist</button></div>';
+    if(r.delivered){
+      if(admin) h+='<div class="row"><span class="name">Uploaded on</span>'+dateInput(rid)+'<button class="btn" onclick="act(\'revdone\','+K+','+T+',val(\''+rid+'\'))">Revised '+esc(r.label)+' uploaded to MediaZilla → Maga sends</button></div>';
+      else h+='<div class="sub">'+esc(r.who)+' delivered it. When Rafael uploads it, it comes back to “Ready to send”.</div>';
+    } else if(r.who==='Rafael'){
+      if(admin) h+='<div class="row"><span class="name">Finished on</span>'+dateInput(rid)+'<button class="btn" onclick="act(\'revdone\','+K+','+T+',val(\''+rid+'\'))">Revision done & uploaded → Maga sends</button></div>';
+      else h+='<div class="sub">When Rafael marks the revision done, this video comes back to “Ready to send”.</div>';
+    } else {
+      var msg=m[r.who+'Rev'];
+      h+='<div class="row">';
+      if(r.who==='Betania' && msg && ct.betania) h+='<a class="btn ghost" target="_blank" href="https://wa.me/'+esc(ct.betania)+'?text='+encodeURIComponent(msg)+'">WhatsApp Betania the changes</a>';
+      if(r.who==='Gilberth' && msg && ct.gilberth) h+='<a class="btn ghost" href="sms:+1'+esc(ct.gilberth)+'?&body='+encodeURIComponent(msg)+'">Text Gilberth the changes</a>';
+      if(r.who==='Sanjay') h+='<span class="sub">Sanjay gets the changes by email.</span>';
+      if(admin) h+='<button class="btn ghost" onclick="act(\'revdone\','+K+','+T+')">'+esc(r.who)+' delivered it (mark it for them)</button>';
+      h+='</div><div class="sub">'+esc(r.who)+' sees it on their own page and presses “Mark revised '+esc(r.label)+' delivered” when it is in their NAS folder.</div>';
+    }
+    if(admin){ var cid=(c.key+'|rx'+r.type).replace(/'/g,''); h+='<div class="row"><button class="btn ghost" onclick="twice(\''+esc(cid)+'\',function(){act(\'revcancel\','+K+','+T+')})">'+(S.confirm===cid?'Tap again: cancel this revision':'Cancel this revision (entered by mistake)')+'</button></div>'; }
+  });
+  if(h) h+='<div class="label" style="margin-top:12px">Videos</div>';
+  return h;
 }
 function notedLabel(x){ return x==='skipped'?' (catch-up, not sent)':x?' ✓ '+esc(x):''; }
 
@@ -851,12 +879,28 @@ function renderEditor(){
   var all=[]; cards.forEach(function(c){ c.videos.forEach(function(v){ all.push({c:c,v:v}); }); });
   var todo=all.filter(function(x){return !x.v.done;}), late=todo.filter(function(x){return x.v.status==='late';}), done=all.filter(function(x){return x.v.done;});
   todo.sort(function(a,b){ return dueKey(a.v)<dueKey(b.v)?-1:1; });
+  var revs=[]; cards.forEach(function(c){ (c.revs||[]).forEach(function(r){ revs.push({c:c,r:r}); }); });
+  var revOpen=revs.filter(function(x){return !x.r.delivered;}), revLate=revOpen.some(function(x){return x.r.status==='late';});
   var h='<header><div><h1>Hi '+esc(d.role)+'</h1><div class="sub">Your EP Films weddings · today '+esc(d.today)+'</div></div><button class="chip" onclick="load()">Refresh</button></header>'+
     '<div class="tiles"><div class="tile"><div class="label">To deliver</div><div class="n">'+todo.length+'</div></div>'+
     '<div class="tile'+(late.length?' bad':'')+'"><div class="label">Late</div><div class="n">'+late.length+'</div></div>'+
+    '<div class="tile'+(revLate?' bad':'')+'"><div class="label">Revisions</div><div class="n">'+revOpen.length+'</div></div>'+
     '<div class="tile"><div class="label">Delivered (14 days)</div><div class="n">'+done.length+'</div></div></div>';
+  if(revs.length){
+    h+='<div class="label" style="margin:14px 0 8px">Revisions — the client asked for changes</div><div class="ed-list">';
+    revs.forEach(function(x){
+      var K=esc(JSON.stringify(x.c.key)), cid=(x.c.key+'|rv'+x.r.type).replace(/'/g,'');
+      h+='<div class="card'+(x.r.status==='late'&&!x.r.delivered?' late':'')+'"><div class="couple">'+esc(x.c.couple)+'</div>'+
+        '<div class="meta">Wedding '+esc(x.c.date)+' · '+esc(x.r.label)+' · client asked '+esc(x.r.asked)+'</div>'+
+        '<div class="row"><span class="pill s-'+(x.r.delivered?'done':x.r.status==='late'?'late':'due')+'">'+(x.r.delivered?'Revised '+esc(x.r.label)+' delivered '+esc(x.r.delivered)+' · Rafael uploads it':'Revision · '+esc(x.r.label)+' · due '+esc(x.r.due))+'</span></div>'+
+        revChecklist(x.c,x.r,false)+
+        (x.c.editorNotes?noteBox('Special requests',x.c.editorNotes,'','viewNote('+K+',\'editorNotes\',\'Special requests\')'):'')+
+        (x.r.delivered?'':'<button class="btn big" onclick="twice(\''+esc(cid)+'\',function(){act(\'revdone\','+K+',\''+x.r.type+'\')})">'+(S.confirm===cid?'Tap again to confirm: the revised '+esc(x.r.label)+' is in my NAS folder':'Mark revised '+esc(x.r.label)+' delivered')+'</button>')+'</div>';
+    });
+    h+='</div><div class="label" style="margin:18px 0 8px">Your videos</div>';
+  }
   h+='<div class="ed-list">';
-  if(!todo.length) h+='<div class="empty">Nothing waiting for you right now.</div>';
+  if(!todo.length) h+='<div class="empty">'+(revOpen.length?'No new videos waiting for you.':'Nothing waiting for you right now.')+'</div>';
   todo.forEach(function(x){
     var cid=(x.c.key+'|'+x.v.type).replace(/'/g,'');
     h+='<div class="card'+(x.v.status==='late'?' late':'')+'"><div class="couple">'+esc(x.c.couple)+'</div>'+
@@ -1016,8 +1060,9 @@ function changes(oldD,newD){
     var o=before[c.key];
     if(!o){ fresh++; return; }
     if(!o.footage && c.footage) out.push('Footage in NAS for '+c.couple);
-    if(c.inRevision && !o.inRevision) out.push(c.couple+': client asked for changes ('+c.revLabel+')');
-    if(!c.inRevision && o.inRevision) out.push('Revision done for '+c.couple+' — ready to send');
+    var ob={}; (o.revs||[]).forEach(function(r){ ob[r.type]=r; });
+    (c.revs||[]).forEach(function(r){ var x=ob[r.type]; if(!x) out.push(c.couple+': client asked for changes ('+r.label+' → '+r.who+')'); else if(r.delivered && !x.delivered) out.push(r.who+' delivered the revised '+r.label+' for '+c.couple); delete ob[r.type]; });
+    Object.keys(ob).forEach(function(t){ out.push('Revision done for '+c.couple+' ('+ob[t].label+')'); });
     (c.videos||[]).forEach(function(v){
       var ov=(o.videos||[]).filter(function(x){return x.type===v.type;})[0];
       if(v.done && !(ov&&ov.done)) out.push(v.editor+' delivered the '+v.label+' for '+c.couple);
