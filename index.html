@@ -293,7 +293,7 @@ var LANES = [['start','Coming up & footage'], ['editors','With editors'], ['mine
 function lanesOf(c){ return c.lanes||['start']; }
 function onLane(c,l){ return lanesOf(c).indexOf(l)>=0; }
 function laneName(l){ var a=S.data&&S.data.role==='Assistant'; return l==='mine'?(a?'With Rafael':'Your turn'):l==='maga'?(a?'Ready to send':'Maga sends'):LANES.filter(function(x){return x[0]===l;})[0][1]; }
-var EDS = ['Betania','Sanjay','Gilberth'];
+var EDS = ['Betania','Sanjay','Gilberth','Editor Bot'];
 var SENDS = { teaser:['Teaser','Teaser sent to the couple'], hl:['Highlight','Highlight sent to the couple'], doc:['Documentary','Documentary sent to the couple'], cer:['Ceremony','Ceremony sent to the couple'] };
 function vName(c,t){ var v=(c.videos||[]).filter(function(x){return x.type===t;})[0]; return v?v.label:SENDS[t][0]; }
 /* Who edits each video — picked by hand (Maga or Rafael): Betania, Sanjay, Gilberth, or "Do not have this video" */
