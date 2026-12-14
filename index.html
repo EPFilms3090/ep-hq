@@ -392,6 +392,15 @@ function askRevision(key){
     placeholder:'Write exactly what the client wants changed, one change per line — each line becomes a box to tick off',
     saveLabel:'Send the revision', onSave:function(t,p,w){ act('revision',key,p,'',{notes:t,who:w||'Rafael'}); }});
 }
+function editRevision(key,type,mode){ // more changes and/or another editor on an open revision (Rafael 12/14/2026)
+  var c=cardBy(key); if(!c) return; var r=revOf(c,type); if(!r){ toast('That revision is no longer open',true); return; }
+  var add=mode==='add';
+  openModal({mode:'edit', title:add?'Add more changes':'Change who does the changes', sub:c.couple+' · '+c.date+' · '+r.label+' · now with '+r.who,
+    who:true, text:'', required:add, label:add?'More changes':'More changes (optional)',
+    placeholder:'One change per line — each line becomes a new box to tick off. Already asked: '+revItems(r).join(' / '),
+    saveLabel:add?'Add the changes':'Save', onSave:function(t,p,w){ act('revedit',key,type,'',{notes:t,who:w||r.who}); }});
+  var s=document.getElementById('m-who'); if(s) s.value=r.who;
+}
 /* revisions, one per video (12/2026): {type,label,who,asked,due,status,notes,checked,n,delivered} */
 function revOf(c,t){ return (c&&c.revs||[]).filter(function(r){return r.type===t;})[0]||null; }
 function revCanTick(r){ return !!(S.data && r && (S.data.isAdmin || S.data.role===r.who)); }
@@ -851,6 +860,7 @@ function revBox(c,K,admin){
     h+='<div class="label">Revision — '+esc(r.label)+' · '+esc(r.who)+(r.delivered?' delivered it '+esc(r.delivered):' is doing the changes')+'</div>'+
       '<div class="sub">Client asked '+esc(r.asked)+(r.delivered?'':' · due '+esc(r.due)+(r.status==='late'?' · late':''))+'</div>'+revChecklist(c,r,false)+
       '<div class="row"><button class="btn ghost" onclick="openChecklist('+K+','+T+')">Open big checklist</button></div>';
+    if(admin||S.data.canSend) h+='<div class="row"><button class="btn ghost" onclick="editRevision('+K+','+T+',\'add\')">Add more changes…</button><button class="btn ghost" onclick="editRevision('+K+','+T+',\'who\')">Change editor…</button></div>'; // Rafael 12/14/2026
     if(r.delivered){
       if(admin) h+='<div class="row"><span class="name">Uploaded on</span>'+dateInput(rid)+'<button class="btn" onclick="act(\'revdone\','+K+','+T+',val(\''+rid+'\'))">Revised '+esc(r.label)+' uploaded to MediaZilla → Maga sends</button></div>';
       else h+='<div class="sub">'+esc(r.who)+' delivered it. When Rafael uploads it, it comes back to “Ready to send”.</div>';
