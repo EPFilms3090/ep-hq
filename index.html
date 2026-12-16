@@ -303,7 +303,7 @@ function assignBox(c,K){
   VTYPES.concat(c.silver?[['cer','Ceremony']]:[]).forEach(function(x){      // Ceremony: Silver weddings only
     var t=x[0], cur=a[t]||'', v=(c.videos||[]).filter(function(y){return y.type===t;})[0], locked=!!(v&&v.done);
     h+='<div class="row"><span class="name">'+x[1]+'</span><select aria-label="'+x[1]+' editor"'+(locked?' disabled':'')+(cur?'':' class="ask"')+
-      ' onchange="if(this.value)act(\'assign\','+K+',\''+t+'\',\'\',this.value)">'+
+      ' onchange="if(this.value)assignQuick('+K+',\''+t+'\',this.value)">'+
       (cur?'':'<option value="" selected>Choose…</option>')+
       EDS.concat(['None']).map(function(e){ return '<option value="'+e+'"'+(cur===e?' selected':'')+'>'+(e==='None'?'Do not have this video':e)+'</option>'; }).join('')+
       '</select>'+(locked?'<span class="sub">delivered '+esc(v.done)+'</span>':'')+'</div>';
@@ -351,8 +351,33 @@ function load(){
 function act(a,key,video,date,value){
   busy(true);
   server('ccAct',[BOOT.k,a,key,video||'',date||'',value===undefined?'':value],
-    function(d){ S.data=d; S.version=d.version; S.lastFull=Date.now(); S.confirm=''; S.stale=false; saveCopy(d); busy(false); render(); toast(d.note||'Saved'); },
+    function(d){ S.data=d; S.version=d.version; S.lastFull=Date.now(); S.confirm=''; S.stale=false; saveCopy(d); busy(false); aqReapply(); render(); toast(d.note||'Saved'); },
     function(e){ busy(false); toast(e.message||String(e),true); });
+}
+/* Quick editor picks (Rafael 12/16/2026): each pick shows on the card at once and saves in the background, one after another.
+   Nothing waits: the board reloads once, quietly, after the last one is saved. A failed save shows an error and the reload puts the card back. */
+var AQ=[], AQrun=false;
+function assignQuick(key,type,ed){
+  if(!ed) return; AQ.push({key:key,type:type,ed:ed}); aqApply(AQ[AQ.length-1]); aqShow(); render(); aqNext();
+}
+function aqApply(x){
+  var c=cardBy(x.key); if(!c) return; c.assign=c.assign||{}; c.assign[x.type]=x.ed;
+  if(x.ed==='None') c.videos=(c.videos||[]).filter(function(v){return v.type!==x.type;});
+  else (c.videos||[]).forEach(function(v){ if(v.type===x.type) v.editor=x.ed; });
+}
+function aqReapply(){ if(AQrun&&AQrun.ed) aqApply(AQrun); AQ.forEach(aqApply); }
+function aqShow(){
+  var el=document.getElementById('aq');
+  if(!el){ el=document.createElement('div'); el.id='aq'; el.setAttribute('role','status'); el.style.cssText='position:fixed;top:12px;right:12px;z-index:9;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.4)'; document.body.appendChild(el); }
+  var n=AQ.length+(AQrun?1:0); el.style.display=n?'':'none'; el.textContent='Saving '+n+(n===1?' editor…':' editors…');
+}
+function aqNext(){
+  if(AQrun) return;
+  var x=AQ.shift(); if(!x){ aqShow(); S.lastFull=0; quietLoad(); return; }
+  AQrun=x; aqShow();
+  server('ccAct',[BOOT.k,'assign',x.key,x.type,'',x.ed,true],
+    function(){ AQrun=false; aqNext(); },
+    function(e){ AQrun=false; var c=cardBy(x.key); toast('Could not save '+(c?c.couple:'')+': '+(e.message||String(e)),true); aqNext(); });
 }
 /* two taps for anything that is hard to undo */
 function twice(id,fn){ if(S.confirm===id){ S.confirm=''; fn(); } else { S.confirm=id; render(); toast('Tap again to confirm'); } }
@@ -1061,7 +1086,7 @@ function noteBoxPlain(t){ return '<div class="notes-box"><b>Notes</b><div class=
 var POLL_MS=20000, FULL_MS=300000, polling=false;
 function userBusy(){
   var a=document.activeElement, t=a&&a.tagName;
-  return M || S.confirm || t==='INPUT' || t==='TEXTAREA' || t==='SELECT' || document.getElementById('app').classList.contains('loading');
+  return M || AQ.length || AQrun || S.confirm || t==='INPUT' || t==='TEXTAREA' || t==='SELECT' || document.getElementById('app').classList.contains('loading');
 }
 function changes(oldD,newD){
   var before={}, out=[], fresh=0;
