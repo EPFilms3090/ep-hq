@@ -909,14 +909,20 @@ function revBox(c,K,admin){
 function notedLabel(x){ return x==='skipped'?' (catch-up, not sent)':x?' ✓ '+esc(x):''; }
 
 /* ---------------------------------------------------- editors */
-function renderEditor(){
-  var d=S.data, cards=d.cards.slice();
-  var all=[]; cards.forEach(function(c){ c.videos.forEach(function(v){ all.push({c:c,v:v}); }); });
+function renderEditor(){ // Betania also sees Editor Bot's jobs, in their own section (Rafael 12/18/2026)
+  var d=S.data, h=edHtml(false);
+  var hasBot=d.role==='Betania' && (d.cards||[]).some(function(c){ return c.videos.some(function(v){return v.editor==='Editor Bot';}) || (c.revs||[]).some(function(r){return r.who==='Editor Bot';}); });
+  if(hasBot) h+='<h2 style="margin:30px 0 4px;font-size:20px">Editor Bot’s weddings</h2><div class="sub" style="margin-bottom:10px">You check these for the bot: add notes and chapters, and mark them delivered when they are ready.</div>'+edHtml(true);
+  document.getElementById('app').innerHTML=h;
+}
+function edHtml(bot){
+  var d=S.data, cards=d.cards.slice(); // bot: only Editor Bot's videos and revisions
+  var all=[]; cards.forEach(function(c){ c.videos.forEach(function(v){ if((v.editor==='Editor Bot')===!!bot) all.push({c:c,v:v}); }); });
   var todo=all.filter(function(x){return !x.v.done;}), late=todo.filter(function(x){return x.v.status==='late';}), done=all.filter(function(x){return x.v.done;});
   todo.sort(function(a,b){ return dueKey(a.v)<dueKey(b.v)?-1:1; });
-  var revs=[]; cards.forEach(function(c){ (c.revs||[]).forEach(function(r){ revs.push({c:c,r:r}); }); });
+  var revs=[]; cards.forEach(function(c){ (c.revs||[]).forEach(function(r){ if((r.who==='Editor Bot')===!!bot) revs.push({c:c,r:r}); }); });
   var revOpen=revs.filter(function(x){return !x.r.delivered;}), revLate=revOpen.some(function(x){return x.r.status==='late';});
-  var h='<header><div><h1>Hi '+esc(d.role)+'</h1><div class="sub">Your EP Films weddings · today '+esc(d.today)+'</div></div><button class="chip" onclick="load()">Refresh</button></header>'+
+  var h=(bot?'':'<header><div><h1>Hi '+esc(d.role)+'</h1><div class="sub">Your EP Films weddings · today '+esc(d.today)+'</div></div><button class="chip" onclick="load()">Refresh</button></header>')+
     '<div class="tiles"><div class="tile"><div class="label">To deliver</div><div class="n">'+todo.length+'</div></div>'+
     '<div class="tile'+(late.length?' bad':'')+'"><div class="label">Late</div><div class="n">'+late.length+'</div></div>'+
     '<div class="tile'+(revLate?' bad':'')+'"><div class="label">Revisions</div><div class="n">'+revOpen.length+'</div></div>'+
@@ -940,7 +946,7 @@ function renderEditor(){
     var cid=(x.c.key+'|'+x.v.type).replace(/'/g,'');
     h+='<div class="card'+(x.v.status==='late'?' late':'')+'"><div class="couple">'+esc(x.c.couple)+'</div>'+
       '<div class="meta">Wedding '+esc(x.c.date)+'</div><div class="row">'+pill(x.v,false)+'</div>'+
-      (x.c.editorNotes?noteBox('Special requests',x.c.editorNotes,'','viewNote('+esc(JSON.stringify(x.c.key))+',\'editorNotes\',\'Special requests\')'):'')+
+      (x.c.editorNotes?noteBox('Special requests',x.c.editorNotes,'','viewNote('+esc(JSON.stringify(x.c.key))+',\'editorNotes\',\'Special requests\')'):'')+(bot?'<div class="row"><button class="btn ghost" onclick="editNote('+esc(JSON.stringify(x.c.key))+',\'enotes\')">'+(x.c.editorNotes?'Edit notes':'Add notes')+'</button></div>':'')+
       (x.v.type==='doc'?chaptersBox(x.c,esc(JSON.stringify(x.c.key)),true):'')+
       '<button class="btn big" onclick="twice(\''+esc(cid)+'\',function(){act(\'done\','+esc(JSON.stringify(x.c.key))+',\''+x.v.type+'\')})">'+
       (S.confirm===cid?'Tap again to confirm: '+x.v.label+' is in my NAS folder'+(x.v.type==='doc'&&!x.c.chapters?' (no chapters added yet)':''):'Mark '+x.v.label+' delivered')+'</button></div>';
@@ -950,7 +956,7 @@ function renderEditor(){
     done.forEach(function(x){ h+='<div class="card"><div class="couple" style="font-size:16px">'+esc(x.c.couple)+'</div><div class="row">'+pill(x.v,false)+'</div>'+
       (x.v.type==='doc'?chaptersBox(x.c,esc(JSON.stringify(x.c.key)),true):'')+'</div>'; });
   }
-  document.getElementById('app').innerHTML=h+'</div>';
+  return h+'</div>';
 }
 function dueKey(v){ var p=v.due.split('/'); return p[2]+p[0]+p[1]; }
 
